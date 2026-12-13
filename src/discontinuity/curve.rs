@@ -28,7 +28,7 @@ where
         let segtol = (self.knots()[ki] + self.knots()[ki + 1]) * T::default_epsilon();
 
         let b_ev2nd_der = match ty {
-            DiscontinuityType::C2 | DiscontinuityType::G2 => degree > 2,
+            DiscontinuityType::C2 | DiscontinuityType::G2 => degree > 1,
             _ => false,
         };
         let b_test_kappa = b_ev2nd_der && ty != DiscontinuityType::C2;
@@ -37,29 +37,26 @@ where
         let knots = self.knots().to_vec();
         let delta_ki = 1;
         let ncv = self.control_points().len();
-        let delta = (if b_ev2nd_der { 3_usize } else { 2_usize }).saturating_sub(degree);
-        // println!("delta: {}", delta);
+        // A knot of multiplicity `m` leaves the curve C^(degree - m), so the k-th derivative can only
+        // jump where `m > degree - k`, i.e. where the last knot of the block equals the one
+        // `degree - k` places before it.
+        let delta = degree.saturating_sub(if b_ev2nd_der { 2 } else { 1 });
 
-        // let eps = T::from_f64(1e-2).unwrap();
-        let eps = T::from_f64(1e-8).unwrap();
-        // let eps = T::from_f64(1e-12).unwrap();
         let cos_angle_tolerance = 0.999_847_695_156_391_3;
         let curvature_tolerance = 1.490_116_119_385e-8;
 
         let mut t0 = t0;
 
-        let ii = ki + degree - 2;
-        if t0 < knots[ii + 1]
-            && t1 > knots[ii + 1]
-            && (knots[ii + 1] - t0) <= segtol
-            && ii + 2 < ncv
+        if t0 < knots[ki + 1]
+            && t1 > knots[ki + 1]
+            && (knots[ki + 1] - t0) <= segtol
+            && ki + 2 < ncv
         {
-            t0 = knots[ii + 1];
+            t0 = knots[ki + 1];
             ki = self
                 .knots()
                 .find_knot_span_index_with_hint(n, degree, t0, KnotSide::Above, None);
         }
-        ki += degree - 2;
         while ki < ncv - 1 && knots[ki] <= t0 {
             ki += 1;
         }
@@ -82,54 +79,23 @@ where
                 }
             }
 
-            /*
-            println!(
-                "ki: {}, delta: {}, flag: {}",
-                ki,
-                delta,
-                knots[ki] == knots[ki + delta]
-            );
-            */
-            if knots[ki] == knots[ki + delta] {
-                // get the derivative at the side limit
-
-                let below = {
-                    let mut j = ki;
-                    while j > 0 && knots[j] == knots[ki] {
-                        j -= 1;
-                    }
-                    knots[j]
-                };
-
-                let above = {
-                    let mut j = ki + delta;
-                    while j < knots.len() - 1 && knots[j] == knots[ki + delta] {
-                        j += 1;
-                    }
-                    knots[j]
-                };
-
-                let e0 = (below - knots[ki]) * eps;
-                let e1 = (above - knots[ki + delta]) * eps;
-                let (d1m, d2m) = if b_ev2nd_der {
-                    let deriv = self.rational_derivatives(knots[ki] + e0, 2);
-                    (deriv[1].clone(), Some(deriv[2].clone()))
-                } else {
-                    let deriv = self.rational_derivatives(knots[ki] + e0, 1);
-                    (deriv[1].clone(), None)
-                };
-
-                let (d1p, d2p) = if b_ev2nd_der {
-                    let deriv = self.rational_derivatives(knots[ki] + e1, 2);
-                    (deriv[1].clone(), Some(deriv[2].clone()))
-                } else {
-                    let deriv = self.rational_derivatives(knots[ki] + e1, 1);
-                    (deriv[1].clone(), None)
-                };
+            if knots[ki] == knots[ki - delta] {
+                // Evaluate the derivatives at the knot itself from the span on either side of it.
+                // `ki` is the last knot of the block, so it is the span above.
+                let mut below = ki;
+                while below > degree && knots[below] == knots[ki] {
+                    below -= 1;
+                }
+                let derivs = if b_ev2nd_der { 2 } else { 1 };
+                let dm = self.rational_derivatives_in_span(below, knots[ki], derivs);
+                let dp = self.rational_derivatives_in_span(ki, knots[ki], derivs);
 
                 if b_test_kappa {
-                    let cm = Curvature::derivatives(d1m.clone(), d2m.clone().unwrap()).unwrap();
-                    let cp = Curvature::derivatives(d1p.clone(), d2p.clone().unwrap()).unwrap();
+                    // Where the first derivative vanishes, the error holds the limit tangent.
+                    let cm =
+                        Curvature::derivatives(dm[1].clone(), dm[2].clone()).unwrap_or_else(|c| c);
+                    let cp =
+                        Curvature::derivatives(dp[1].clone(), dp[2].clone()).unwrap_or_else(|c| c);
                     let d = cm.tangent_vector().dot(&cp.tangent_vector());
                     if d.to_f64().unwrap() < cos_angle_tolerance
                         || !is_g2_curvature_continuous(
@@ -143,14 +109,8 @@ where
                     }
                 } else {
                     // C1/C2: derivative difference
-                    if !is_tiny(&d1m, &d1p, d1m.amax() * T::default_epsilon().sqrt())
-                        || (b_ev2nd_der
-                            && !is_tiny(
-                                d2m.as_ref().unwrap(),
-                                d2p.as_ref().unwrap(),
-                                d2m.as_ref().unwrap().amax() * T::default_epsilon().sqrt(),
-                            ))
-                    {
+                    let eps = T::default_epsilon().sqrt();
+                    if (1..=derivs).any(|k| !is_tiny(&dm[k], &dp[k], dm[k].amax() * eps)) {
                         return Some(knots[ki]);
                     }
                 }
@@ -320,5 +280,144 @@ mod tests {
         let it = curve.discontinuity_iter(DiscontinuityType::G2, start, end);
         let res = it.count();
         assert_eq!(res, 24);
+    }
+
+    /// The discontinuities of each type of a planar, unweighted curve over its whole domain.
+    fn discontinuities(
+        degree: usize,
+        pts: &[(f64, f64)],
+        knots: Vec<f64>,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let pts = pts.iter().map(|p| Point4::new(p.0, p.1, 0., 1.)).collect();
+        let curve = NurbsCurve::try_new(degree, pts, knots).unwrap();
+        let (start, end) = curve.knots_domain();
+        let find = |ty| curve.discontinuity_iter(ty, start, end).collect();
+        (
+            find(DiscontinuityType::C1),
+            find(DiscontinuityType::C2),
+            find(DiscontinuityType::G2),
+        )
+    }
+
+    #[test]
+    fn degree_1_corners_are_discontinuities() {
+        let found = discontinuities(
+            1,
+            &[(0., 0.), (1., 0.), (1., 1.)],
+            vec![0., 0., 0.5, 1., 1.],
+        );
+        assert_eq!(found, (vec![0.5], vec![0.5], vec![0.5]));
+
+        let found = discontinuities(
+            1,
+            &[(0., 0.), (1., 0.), (1., 1.), (2., 1.)],
+            vec![0., 0., 0.3, 0.6, 1., 1.],
+        );
+        assert_eq!(found, (vec![0.3, 0.6], vec![0.3, 0.6], vec![0.3, 0.6]));
+    }
+
+    #[test]
+    fn degree_1_straight_lines_have_no_discontinuity() {
+        let none = (vec![], vec![], vec![]);
+        let line = discontinuities(1, &[(0., 0.), (1., 0.)], vec![0., 0., 1., 1.]);
+        assert_eq!(line, none);
+        let collinear = discontinuities(
+            1,
+            &[(0., 0.), (0.5, 0.), (1., 0.)],
+            vec![0., 0., 0.5, 1., 1.],
+        );
+        assert_eq!(collinear, none);
+    }
+
+    #[test]
+    fn simple_knots_are_discontinuities_only_of_the_highest_derivative() {
+        // degree 2: the tangent is continuous, the curvature is not
+        let (c1, c2, g2) = discontinuities(
+            2,
+            &[(0., 0.), (1., 0.), (1., 1.), (2., 1.), (3., 0.)],
+            vec![0., 0., 0., 0.3, 0.6, 1., 1., 1.],
+        );
+        assert!(c1.is_empty());
+        assert_eq!(c2, vec![0.3, 0.6]);
+        assert_eq!(g2, vec![0.3, 0.6]);
+
+        // degree 3: both are continuous
+        let found = discontinuities(
+            3,
+            &[(0., 0.), (1., 0.), (1., 1.), (2., 1.), (3., 0.), (4., 5.)],
+            vec![0., 0., 0., 0., 0.3, 0.6, 1., 1., 1., 1.],
+        );
+        assert_eq!(found, (vec![], vec![], vec![]));
+    }
+
+    #[test]
+    fn full_multiplicity_corners_are_discontinuities() {
+        let corner = |degree: usize| {
+            let n = degree as f64;
+            let pts: Vec<_> = (0..=2 * degree)
+                .map(|i| ((i as f64 / n).min(1.), (i as f64 / n - 1.).max(0.)))
+                .collect();
+            let mut knots = vec![0.; degree + 1];
+            knots.extend(vec![0.5; degree]);
+            knots.extend(vec![1.; degree + 1]);
+            discontinuities(degree, &pts, knots)
+        };
+        for degree in 1..=5 {
+            assert_eq!(corner(degree), (vec![0.5], vec![0.5], vec![0.5]));
+        }
+    }
+
+    #[test]
+    fn a_stationary_segment_does_not_panic() {
+        // the middle span sits on a single point, so its first derivative is zero
+        let (_, _, g2) = discontinuities(
+            2,
+            &[
+                (0., 0.),
+                (0.5, 0.),
+                (1., 0.),
+                (1., 0.),
+                (1., 0.),
+                (1., 0.5),
+                (1., 1.),
+            ],
+            vec![0., 0., 0., 0.3, 0.3, 0.6, 0.6, 1., 1., 1.],
+        );
+        assert_eq!(g2, vec![0.3, 0.6]);
+    }
+
+    #[test]
+    fn a_knot_inserted_into_a_smooth_curve_is_no_discontinuity() {
+        let pts = [(0., 0.), (1., 0.), (1., 1.), (2., 1.), (3., 0.), (4., 5.)];
+        let mut curve = NurbsCurve::try_new(
+            3,
+            pts.iter().map(|p| Point4::new(p.0, p.1, 0., 1.)).collect(),
+            vec![0., 0., 0., 0., 0.3, 0.6, 1., 1., 1., 1.],
+        )
+        .unwrap();
+        curve.try_refine_knot(vec![0.3, 0.45, 0.45, 0.45]).unwrap();
+        for ty in [
+            DiscontinuityType::C1,
+            DiscontinuityType::C2,
+            DiscontinuityType::G2,
+        ] {
+            let found: Vec<f64> = curve.discontinuity_iter(ty, 0., 1.).collect();
+            assert!(found.is_empty(), "{ty:?}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn single_precision_corners_are_discontinuities() {
+        let pts = [(0., 0.), (1., 0.), (1., 1.)];
+        let curve = NurbsCurve::<f32, _>::try_new(
+            1,
+            pts.iter().map(|p| Point4::new(p.0, p.1, 0., 1.)).collect(),
+            vec![0., 0., 0.5, 1., 1.],
+        )
+        .unwrap();
+        let found: Vec<f32> = curve
+            .discontinuity_iter(DiscontinuityType::C1, 0., 1.)
+            .collect();
+        assert_eq!(found, vec![0.5]);
     }
 }
