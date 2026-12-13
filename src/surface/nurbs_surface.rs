@@ -512,6 +512,10 @@ where
 
     /// Evaluate the unit normal at the given u, v parameters, or `None` where the normal is not
     /// defined because `dS/du × dS/dv` vanishes, e.g. at the pole of a sphere.
+    ///
+    /// The cross product counts as vanished when it is within the rounding error of the two
+    /// derivatives. That error is estimated from the control points and the knot span at `(u, v)`,
+    /// so the answer does not depend on the size of the surface or of its knot domain.
     /// # Example
     /// ```
     /// use curvo::prelude::*;
@@ -526,7 +530,36 @@ where
     /// assert_relative_eq!(surface.unit_normal_at(0.5, 0.5).unwrap(), Vector3::z());
     /// ```
     pub fn unit_normal_at(&self, u: T, v: T) -> Option<OVector<T, DimNameDiff<D, U1>>> {
-        self.normal_at(u, v).try_normalize(T::default_epsilon())
+        let (n, m) = self.last_spans();
+        let span_u = self.u_knots.find_knot_span_index(n, self.u_degree, u);
+        let span_v = self.v_knots.find_knot_span_index(m, self.v_degree, v);
+        let ders = self.derivatives_in_span(span_u, span_v, u, v, 1);
+        let deriv = rational_derivatives(&ders, 1);
+        let (du, dv) = (&deriv[1][0], &deriv[0][1]);
+
+        // The magnitudes of the terms that cancel where a derivative vanishes.
+        let idx = D::dim() - 1;
+        let (mut coords, mut weights) = (T::zero(), T::zero());
+        for row in &self.control_points[(span_u - self.u_degree)..=span_u] {
+            for p in &row[(span_v - self.v_degree)..=span_v] {
+                coords = p.iter().take(idx).fold(coords, |a, c| a.max(c.abs()));
+                weights = weights.max(p[idx].abs());
+            }
+        }
+        let magnitude = (coords + deriv[0][0].amax() * weights) / ders[0][0][idx].abs();
+        let error = |knots: &KnotVector<T>, span: usize, degree: usize| {
+            let factor = T::from_usize(8 * degree).unwrap() * T::default_epsilon();
+            magnitude * factor / (knots[span + 1] - knots[span])
+        };
+        let error_u = error(&self.u_knots, span_u, self.u_degree);
+        let error_v = error(&self.v_knots, span_v, self.v_degree);
+
+        // Normalized first, so that the product of two small or large derivatives stays in range.
+        // Where one of them is zero this compares NaN, which is false.
+        let (norm_u, norm_v) = (du.norm(), dv.norm());
+        let normal = (du / norm_u).cross(&(dv / norm_v));
+        let sin = normal.norm();
+        (sin > error_u / norm_u + error_v / norm_v).then(|| normal / sin)
     }
 
     /// Evaluate the point and normal at the given u, v parameters
@@ -2124,6 +2157,7 @@ where
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+    use nalgebra::ComplexField;
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
     #[test]
@@ -2316,6 +2350,66 @@ mod tests {
                     surface.normal_at(u, v),
                     "(u, v) = ({u}, {v})"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn unit_normal_is_undefined_at_the_poles_of_a_sphere() {
+        fn check<T: FloatingPoint + argmin::core::ArgminFloat>(near: T) {
+            let f = |x: f64| T::from_f64(x).unwrap();
+            for center in [[0., 0., 0.], [1., 2., 3.], [-40., 7., 0.1]] {
+                let center = Point3::from(center.map(f));
+                for radius in [0.1, 1., 10., 1000.].map(f) {
+                    let sphere = NurbsSurface3D::<T>::try_sphere(
+                        &center,
+                        &Vector3::x(),
+                        &Vector3::y(),
+                        radius,
+                    )
+                    .unwrap();
+                    let ((u0, u1), (v0, v1)) = sphere.knots_domain();
+                    for i in 0..=40 {
+                        let u = u0 + (u1 - u0) * f(i as f64 / 40.);
+                        assert!(sphere.unit_normal_at(u, v0).is_none());
+                        assert!(sphere.unit_normal_at(u, v1).is_none());
+                        // close to the poles and between them it is the radial direction
+                        for v in [v0 + near, (v0 + v1) * f(0.3), v1 - near] {
+                            let normal = sphere.unit_normal_at(u, v).unwrap();
+                            let radial = (sphere.point_at(u, v) - center).normalize();
+                            assert!(ComplexField::abs(normal.dot(&radial)) > f(0.99));
+                        }
+                    }
+                }
+            }
+        }
+        check::<f64>(1e-6);
+        check::<f32>(1e-1);
+    }
+
+    #[test]
+    fn unit_normal_does_not_depend_on_the_size_or_the_knot_domain() {
+        for size in [1e-8_f64, 1e-3, 1., 1e6] {
+            for domain in [1e-6, 1., 10., 1e8] {
+                let knots = vec![0., 0., domain, domain];
+                let plane = NurbsSurface3D::new(
+                    1,
+                    1,
+                    knots.clone(),
+                    knots,
+                    vec![
+                        vec![Point4::new(0., 0., 0., 1.), Point4::new(0., size, 0., 1.)],
+                        vec![
+                            Point4::new(size, 0., 0., 1.),
+                            Point4::new(size, size, 0., 1.),
+                        ],
+                    ],
+                );
+                let mid = domain * 0.5;
+                let normal = plane.unit_normal_at(mid, mid).unwrap();
+                assert_relative_eq!(normal, Vector3::z());
+                let normal = plane.cast::<f32>().unit_normal_at(mid as f32, mid as f32);
+                assert_relative_eq!(normal.unwrap(), Vector3::z());
             }
         }
     }
