@@ -87,10 +87,22 @@ where
         control_points: Vec<OPoint<T, D>>,
         knots: Vec<T>,
     ) -> anyhow::Result<Self> {
+        try_validate_control_points(&control_points)?;
+        Self::try_new_from_derived_points(degree, control_points, knots)
+    }
+
+    /// [`NurbsCurve::try_new`] without the checks on the control points, for points derived from a
+    /// curve or a surface that already exists. [`NurbsCurve::new_unchecked`] and
+    /// [`NurbsSurface::new`](crate::surface::NurbsSurface::new) accept negative weights, which
+    /// evaluate as long as the weight function stays positive, so operations on such geometry must
+    /// not refuse them.
+    pub(crate) fn try_new_from_derived_points(
+        degree: usize,
+        control_points: Vec<OPoint<T, D>>,
+        knots: Vec<T>,
+    ) -> anyhow::Result<Self> {
         let knots = KnotVector::new(knots);
         knots.try_validate(degree, control_points.len())?;
-        try_validate_control_points(&control_points)?;
-
         Ok(Self {
             degree,
             control_points,

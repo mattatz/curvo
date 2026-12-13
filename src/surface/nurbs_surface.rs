@@ -927,7 +927,7 @@ where
                     degree_v,
                     false,
                 )?;
-                NurbsCurve::try_new(
+                NurbsCurve::try_new_from_derived_points(
                     degree_v,
                     control_points
                         .iter()
@@ -1023,12 +1023,12 @@ where
         };
 
         match direction {
-            UVDirection::U => NurbsCurve::try_new(
+            UVDirection::U => NurbsCurve::try_new_from_derived_points(
                 refined.v_degree,
                 refined.control_points[span].clone(),
                 refined.v_knots.clone().to_vec(),
             ),
-            UVDirection::V => NurbsCurve::try_new(
+            UVDirection::V => NurbsCurve::try_new_from_derived_points(
                 refined.u_degree,
                 refined
                     .control_points
@@ -1078,7 +1078,7 @@ where
                     .transposed_control_points()
                     .iter()
                     .map(|row| {
-                        let mut curve = NurbsCurve::try_new(
+                        let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.u_degree,
                             row.clone(),
                             self.u_knots.clone().to_vec(),
@@ -1105,7 +1105,7 @@ where
                     .control_points
                     .iter()
                     .map(|row| {
-                        let mut curve = NurbsCurve::try_new(
+                        let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.v_degree,
                             row.clone(),
                             self.v_knots.clone().to_vec(),
