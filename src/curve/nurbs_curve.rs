@@ -2265,8 +2265,6 @@ where
     (start.0 + end.0) * inv
 }
 
-/// Compute the length of a Bezier segment of a NURBS curve
-/// by gauss-legendre quadrature
 /// The arc length of a Bezier segment between two parameters inside its own domain.
 fn compute_bezier_segment_length_between<T: FloatingPoint, D>(
     s: &NurbsCurve<T, D>,
@@ -2287,6 +2285,8 @@ where
     T::from_f64(sum).unwrap()
 }
 
+/// Compute the length of a Bezier segment of a NURBS curve
+/// by gauss-legendre quadrature
 fn compute_bezier_segment_length<T: FloatingPoint, D>(
     s: &NurbsCurve<T, D>,
     u: T,
