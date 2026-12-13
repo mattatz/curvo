@@ -460,6 +460,9 @@ where
     }
 
     /// Evaluate the curve at a given parameter to get a tangent vector
+    ///
+    /// At an interior knot this is the value from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     pub fn tangent_at(&self, u: T) -> OVector<T, DimNameDiff<D, U1>>
     where
         D: DimNameSub<U1>,
@@ -470,6 +473,11 @@ where
     }
 
     /// Compute curvature at a given parameter
+    ///
+    /// At an interior knot this is the curvature of the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`]. A corner between two straight parts therefore has a
+    /// `kappa` of zero, so a search for the minimum radius of curvature has to look for corners
+    /// separately.
     /// # Example
     /// ```
     /// use curvo::prelude::*;
@@ -495,6 +503,9 @@ where
     }
 
     /// Compute second order derivative at a given parameter.
+    ///
+    /// At an interior knot this is the value from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     pub fn second_derivative_at(&self, u: T) -> OVector<T, DimNameDiff<D, U1>>
     where
         D: DimNameSub<U1>,
@@ -505,6 +516,9 @@ where
     }
 
     /// Evaluate the curve at a given parameter to get a point & tangent vector at the same time
+    ///
+    /// At an interior knot the tangent is the one from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     #[allow(clippy::type_complexity)]
     pub fn point_tangent_at(
         &self,
@@ -522,6 +536,34 @@ where
     }
 
     /// Evaluate the rational derivatives at a given parameter
+    ///
+    /// The derivatives are those of the knot span that contains `u`. At an interior knot that is
+    /// the span on its right, and at the end of the domain it is the last span. Where the
+    /// derivatives jump at a knot, e.g. at a corner, the left-hand values are not reported.
+    ///
+    /// Use [`Discontinuity::discontinuity_iter`](crate::discontinuity::Discontinuity::discontinuity_iter)
+    /// to find such knots. `DiscontinuityType::C1` also reports knots where only the speed of the
+    /// parameterization changes, so compare the tangent directions on both sides to tell a corner.
+    /// # Example
+    /// ```
+    /// use curvo::prelude::*;
+    /// use nalgebra::{Point2, Vector2};
+    /// use approx::assert_relative_eq;
+    /// // a 90 degree corner at the second point
+    /// let corner = NurbsCurve2D::polyline(
+    ///     &[Point2::new(0., 0.), Point2::new(1., 0.), Point2::new(1., 1.)],
+    ///     false,
+    /// );
+    /// assert_relative_eq!(corner.tangent_at(1. - 1e-6), Vector2::x());
+    /// assert_relative_eq!(corner.tangent_at(1.), Vector2::y());
+    /// assert_relative_eq!(corner.curvature_at(1.).unwrap().kappa(), 0.);
+    ///
+    /// let (start, end) = corner.knots_domain();
+    /// let knots: Vec<f64> = corner
+    ///     .discontinuity_iter(DiscontinuityType::C1, start, end)
+    ///     .collect();
+    /// assert_eq!(knots, vec![1.]);
+    /// ```
     pub fn rational_derivatives(&self, u: T, derivs: usize) -> Vec<OVector<T, DimNameDiff<D, U1>>>
     where
         D: DimNameSub<U1>,
