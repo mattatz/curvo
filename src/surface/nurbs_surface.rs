@@ -933,7 +933,7 @@ where
                         .iter()
                         .map(|p| OPoint::from_slice(p.as_slice()))
                         .collect(),
-                    knots.to_vec(),
+                    knots,
                 )
             })
             .collect();
@@ -1026,7 +1026,7 @@ where
             UVDirection::U => NurbsCurve::try_new_from_derived_points(
                 refined.v_degree,
                 refined.control_points[span].clone(),
-                refined.v_knots.clone().to_vec(),
+                refined.v_knots.clone(),
             ),
             UVDirection::V => NurbsCurve::try_new_from_derived_points(
                 refined.u_degree,
@@ -1035,7 +1035,7 @@ where
                     .iter()
                     .map(|row| row[span].clone())
                     .collect(),
-                refined.u_knots.clone().to_vec(),
+                refined.u_knots.clone(),
             ),
         }
     }
@@ -1081,7 +1081,7 @@ where
                         let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.u_degree,
                             row.clone(),
-                            self.u_knots.clone().to_vec(),
+                            self.u_knots.clone(),
                         )?;
                         curve.try_refine_knot(knots_to_insert.clone())?;
                         Ok(curve)
@@ -1108,7 +1108,7 @@ where
                         let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.v_degree,
                             row.clone(),
-                            self.v_knots.clone().to_vec(),
+                            self.v_knots.clone(),
                         )?;
                         curve.try_refine_knot(knots_to_insert.clone())?;
                         Ok(curve)

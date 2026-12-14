@@ -105,6 +105,20 @@ impl<T: RealField + Copy> KnotVector<T> {
     /// assert!(knots.try_validate(2, 4).is_err());
     /// ```
     pub fn try_validate(&self, degree: usize, count: usize) -> anyhow::Result<()> {
+        self.ensure_count(degree, count)?;
+        anyhow::ensure!(
+            self.0.iter().all(|k| k.is_finite()),
+            "Knot vector contains a non-finite knot"
+        );
+        anyhow::ensure!(
+            self.0.windows(2).all(|w| w[0] <= w[1]),
+            "Knot vector is decreasing somewhere"
+        );
+        Ok(())
+    }
+
+    /// Check only the number of knots for a B-spline of `degree` with `count` control points.
+    pub(crate) fn ensure_count(&self, degree: usize, count: usize) -> anyhow::Result<()> {
         anyhow::ensure!(
             count > degree,
             "Too few control points for degree {}",
@@ -115,14 +129,6 @@ impl<T: RealField + Copy> KnotVector<T> {
             "Invalid number of knots, got {}, expected {}",
             self.0.len(),
             count + degree + 1
-        );
-        anyhow::ensure!(
-            self.0.iter().all(|k| k.is_finite()),
-            "Knot vector contains a non-finite knot"
-        );
-        anyhow::ensure!(
-            self.0.windows(2).all(|w| w[0] <= w[1]),
-            "Knot vector is decreasing somewhere"
         );
         Ok(())
     }

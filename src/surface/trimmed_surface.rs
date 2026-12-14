@@ -154,7 +154,7 @@ fn try_project_curve<T: FloatingPoint + ArgminFloat>(
             Ok(Point3::new(uv.0 * w, uv.1 * w, w))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    NurbsCurve2D::try_new_from_derived_points(curve.degree(), pts, curve.knots().to_vec())
+    NurbsCurve2D::try_new_from_derived_points(curve.degree(), pts, curve.knots().clone())
 }
 
 /// Try to map a 3D curve onto a 3D surface to get a 2D curve in parameter space using the closest point
@@ -176,7 +176,7 @@ fn try_map_curve_closest_point<T: FloatingPoint + ArgminFloat>(
                     Ok(Point3::new(uv.0 * w, uv.1 * w, w))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            NurbsCurve2D::try_new_from_derived_points(curve.degree(), pts, curve.knots().to_vec())
+            NurbsCurve2D::try_new_from_derived_points(curve.degree(), pts, curve.knots().clone())
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(CompoundCurve2D::new_unchecked(spans))

@@ -99,9 +99,9 @@ where
     pub(crate) fn try_new_from_derived_points(
         degree: usize,
         control_points: Vec<OPoint<T, D>>,
-        knots: Vec<T>,
+        knots: impl Into<KnotVector<T>>,
     ) -> anyhow::Result<Self> {
-        let knots = KnotVector::new(knots);
+        let knots = knots.into();
         knots.try_validate(degree, control_points.len())?;
         Ok(Self {
             degree,
@@ -2252,18 +2252,6 @@ where
     } else {
         T::zero()
     }
-}
-
-/// Check that `count` control points and `knots` knots describe a curve of `degree`.
-pub(crate) fn ensure_curve(degree: usize, count: usize, knots: usize) -> anyhow::Result<()> {
-    anyhow::ensure!(count > degree, "Too few control points for curve");
-    anyhow::ensure!(
-        knots == count + degree + 1,
-        "Invalid number of knots, got {}, expected {}",
-        knots,
-        count + degree + 1
-    );
-    Ok(())
 }
 
 /// The control points and knots of a curve after inserting `knots_to_insert`, which must be in
