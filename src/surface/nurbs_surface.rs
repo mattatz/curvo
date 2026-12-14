@@ -10,7 +10,7 @@ use nalgebra::{
 use simba::scalar::SupersetOf;
 
 use crate::{
-    curve::nurbs_curve::{dehomogenize, NurbsCurve, NurbsCurve3D},
+    curve::nurbs_curve::{dehomogenize, try_validate_control_points, NurbsCurve, NurbsCurve3D},
     misc::{
         binomial::BinomialCoefficients, transformable::Transformable, transpose_control_points,
         FloatingPoint, Invertible, Ray,
@@ -51,6 +51,65 @@ where
     D: DimNameSub<U1>,
     DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
 {
+    /// Create a new NURBS surface, checking that the description is one a surface can be built from.
+    ///
+    /// `control_points[i][j]` is the point at u index `i` and v index `j`.
+    ///
+    /// # Errors
+    /// Returns an error if the control point grid is empty or ragged, if either knot vector does
+    /// not suit its direction's degree and control point count (see
+    /// [`KnotVector::try_validate`]), or if a control point is not finite or has a weight that is
+    /// not positive. [`NurbsSurface::new`] accepts all of these and fails later, when the surface
+    /// is evaluated.
+    /// # Example
+    /// ```
+    /// use curvo::prelude::*;
+    /// use nalgebra::Point4;
+    /// let grid = vec![
+    ///     vec![Point4::new(0., 0., 0., 1.), Point4::new(0., 1., 0., 1.)],
+    ///     vec![Point4::new(1., 0., 0., 1.), Point4::new(1., 1., 0., 1.)],
+    /// ];
+    /// let surface = NurbsSurface3D::try_new(1, 1, vec![0., 0., 1., 1.], vec![0., 0., 1., 1.], grid.clone());
+    /// assert!(surface.is_ok());
+    /// // one control point cannot carry a degree 3 direction
+    /// let surface = NurbsSurface3D::try_new(3, 1, vec![0., 0., 0., 0., 1.], vec![0., 0., 1., 1.], vec![grid[0].clone()]);
+    /// assert!(surface.is_err());
+    /// ```
+    pub fn try_new<U: Into<KnotVector<T>>, V: Into<KnotVector<T>>>(
+        u_degree: usize,
+        v_degree: usize,
+        u_knots: U,
+        v_knots: V,
+        control_points: Vec<Vec<OPoint<T, D>>>,
+    ) -> anyhow::Result<Self> {
+        let (u_knots, v_knots) = (u_knots.into(), v_knots.into());
+        let rows = control_points.len();
+        let columns = control_points.first().map_or(0, |row| row.len());
+        anyhow::ensure!(rows > 0 && columns > 0, "Control point grid is empty");
+        anyhow::ensure!(
+            control_points.iter().all(|row| row.len() == columns),
+            "Control point grid is ragged"
+        );
+        u_knots
+            .try_validate(u_degree, rows)
+            .map_err(|e| e.context("u direction"))?;
+        v_knots
+            .try_validate(v_degree, columns)
+            .map_err(|e| e.context("v direction"))?;
+        for row in &control_points {
+            try_validate_control_points(row)?;
+        }
+        Ok(Self {
+            u_degree,
+            v_degree,
+            u_knots,
+            v_knots,
+            control_points,
+        })
+    }
+
+    /// Create a new NURBS surface without checking its description; see [`NurbsSurface::try_new`]
+    /// for the checks this skips.
     pub fn new<U: Into<KnotVector<T>>, V: Into<KnotVector<T>>>(
         u_degree: usize,
         v_degree: usize,
@@ -498,6 +557,11 @@ where
     }
 
     /// Evaluate the normal at the given u, v parameters
+    ///
+    /// This is `dS/du × dS/dv` and is **not** unit length: its magnitude is the surface's area
+    /// element at `(u, v)`, so it changes with the parameterization's speed and vanishes where a
+    /// partial derivative does, e.g. at the pole of a sphere. Use [`NurbsSurface::unit_normal_at`]
+    /// for a direction.
     pub fn normal_at(&self, u: T, v: T) -> OVector<T, DimNameDiff<D, U1>> {
         let deriv = self.rational_derivatives(u, v, 1);
         let v0 = &deriv[1][0];
@@ -505,7 +569,72 @@ where
         v0.cross(v1)
     }
 
+    /// Evaluate the unit normal at the given u, v parameters, or `None` where the normal is not
+    /// defined because `dS/du × dS/dv` vanishes, e.g. at the pole of a sphere.
+    ///
+    /// The cross product counts as vanished when it is within the rounding error of the two
+    /// derivatives. That error is estimated from the control points and the knot span at `(u, v)`,
+    /// so the answer does not depend on the size of the surface or of its knot domain.
+    /// # Example
+    /// ```
+    /// use curvo::prelude::*;
+    /// use nalgebra::{Point4, Vector3};
+    /// use approx::assert_relative_eq;
+    /// // a plane stretched 3× in u and 2× in v: normal_at has length 6, unit_normal_at length 1
+    /// let surface = NurbsSurface3D::new(1, 1, vec![0., 0., 1., 1.], vec![0., 0., 1., 1.], vec![
+    ///     vec![Point4::new(0., 0., 0., 1.), Point4::new(0., 2., 0., 1.)],
+    ///     vec![Point4::new(3., 0., 0., 1.), Point4::new(3., 2., 0., 1.)],
+    /// ]);
+    /// assert_relative_eq!(surface.normal_at(0.5, 0.5).norm(), 6.);
+    /// assert_relative_eq!(surface.unit_normal_at(0.5, 0.5).unwrap(), Vector3::z());
+    /// ```
+    pub fn unit_normal_at(&self, u: T, v: T) -> Option<OVector<T, DimNameDiff<D, U1>>> {
+        let (n, m) = self.last_spans();
+        let span_u = self.u_knots.find_knot_span_index(n, self.u_degree, u);
+        let span_v = self.v_knots.find_knot_span_index(m, self.v_degree, v);
+        let ders = self.derivatives_in_span(span_u, span_v, u, v, 1);
+        let deriv = rational_derivatives(&ders, 1);
+        let (du, dv) = (&deriv[1][0], &deriv[0][1]);
+
+        let (error_u, error_v) = self.derivative_errors(span_u, span_v, &ders[0][0]);
+
+        // Normalized first, so that the product of two small or large derivatives stays in range.
+        // Where one of them is zero this compares NaN, which is false.
+        let (norm_u, norm_v) = (du.norm(), dv.norm());
+        let normal = (du / norm_u).cross(&(dv / norm_v));
+        let sin = normal.norm();
+        (sin > error_u / norm_u + error_v / norm_v).then(|| normal / sin)
+    }
+
+    /// Estimate the rounding errors of `dS/du` and `dS/dv` in the given knot spans, where `point` is
+    /// the homogeneous point they are evaluated at.
+    fn derivative_errors(&self, span_u: usize, span_v: usize, point: &OVector<T, D>) -> (T, T) {
+        // The magnitudes of the terms that cancel where a derivative vanishes.
+        let idx = D::dim() - 1;
+        let max_abs = |p: &OVector<T, D>| p.iter().take(idx).fold(T::zero(), |a, c| a.max(c.abs()));
+        let (mut coords, mut weights) = (T::zero(), T::zero());
+        for row in &self.control_points[(span_u - self.u_degree)..=span_u] {
+            for p in &row[(span_v - self.v_degree)..=span_v] {
+                coords = coords.max(max_abs(&p.coords));
+                weights = weights.max(p[idx].abs());
+            }
+        }
+        let weight = point[idx].abs();
+        let magnitude = (coords + max_abs(point) / weight * weights) / weight;
+
+        let error = |knots: &KnotVector<T>, span: usize, degree: usize| {
+            let factor = T::from_usize(8 * degree).unwrap() * T::default_epsilon();
+            magnitude * factor / (knots[span + 1] - knots[span])
+        };
+        (
+            error(&self.u_knots, span_u, self.u_degree),
+            error(&self.v_knots, span_v, self.v_degree),
+        )
+    }
+
     /// Evaluate the point and normal at the given u, v parameters
+    ///
+    /// The normal is the same unnormalized `dS/du × dS/dv` as [`NurbsSurface::normal_at`].
     #[allow(clippy::type_complexity)]
     pub fn point_normal_at(
         &self,
@@ -868,13 +997,13 @@ where
                     degree_v,
                     false,
                 )?;
-                NurbsCurve::try_new(
+                NurbsCurve::try_new_from_derived_points(
                     degree_v,
                     control_points
                         .iter()
                         .map(|p| OPoint::from_slice(p.as_slice()))
                         .collect(),
-                    knots.to_vec(),
+                    knots,
                 )
             })
             .collect();
@@ -964,19 +1093,19 @@ where
         };
 
         match direction {
-            UVDirection::U => NurbsCurve::try_new(
+            UVDirection::U => NurbsCurve::try_new_from_derived_points(
                 refined.v_degree,
                 refined.control_points[span].clone(),
-                refined.v_knots.clone().to_vec(),
+                refined.v_knots.clone(),
             ),
-            UVDirection::V => NurbsCurve::try_new(
+            UVDirection::V => NurbsCurve::try_new_from_derived_points(
                 refined.u_degree,
                 refined
                     .control_points
                     .iter()
                     .map(|row| row[span].clone())
                     .collect(),
-                refined.u_knots.clone().to_vec(),
+                refined.u_knots.clone(),
             ),
         }
     }
@@ -1019,10 +1148,10 @@ where
                     .transposed_control_points()
                     .iter()
                     .map(|row| {
-                        let mut curve = NurbsCurve::try_new(
+                        let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.u_degree,
                             row.clone(),
-                            self.u_knots.clone().to_vec(),
+                            self.u_knots.clone(),
                         )?;
                         curve.try_refine_knot(knots_to_insert.clone())?;
                         Ok(curve)
@@ -1046,10 +1175,10 @@ where
                     .control_points
                     .iter()
                     .map(|row| {
-                        let mut curve = NurbsCurve::try_new(
+                        let mut curve = NurbsCurve::try_new_from_derived_points(
                             self.v_degree,
                             row.clone(),
-                            self.v_knots.clone().to_vec(),
+                            self.v_knots.clone(),
                         )?;
                         curve.try_refine_knot(knots_to_insert.clone())?;
                         Ok(curve)
@@ -2098,6 +2227,7 @@ where
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+    use nalgebra::ComplexField;
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
     #[test]
@@ -2290,6 +2420,66 @@ mod tests {
                     surface.normal_at(u, v),
                     "(u, v) = ({u}, {v})"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn unit_normal_is_undefined_at_the_poles_of_a_sphere() {
+        fn check<T: FloatingPoint + argmin::core::ArgminFloat>(near: T) {
+            let f = |x: f64| T::from_f64(x).unwrap();
+            for center in [[0., 0., 0.], [1., 2., 3.], [-40., 7., 0.1]] {
+                let center = Point3::from(center.map(f));
+                for radius in [0.1, 1., 10., 1000.].map(f) {
+                    let sphere = NurbsSurface3D::<T>::try_sphere(
+                        &center,
+                        &Vector3::x(),
+                        &Vector3::y(),
+                        radius,
+                    )
+                    .unwrap();
+                    let ((u0, u1), (v0, v1)) = sphere.knots_domain();
+                    for i in 0..=40 {
+                        let u = u0 + (u1 - u0) * f(i as f64 / 40.);
+                        assert!(sphere.unit_normal_at(u, v0).is_none());
+                        assert!(sphere.unit_normal_at(u, v1).is_none());
+                        // close to the poles and between them it is the radial direction
+                        for v in [v0 + near, (v0 + v1) * f(0.3), v1 - near] {
+                            let normal = sphere.unit_normal_at(u, v).unwrap();
+                            let radial = (sphere.point_at(u, v) - center).normalize();
+                            assert!(ComplexField::abs(normal.dot(&radial)) > f(0.99));
+                        }
+                    }
+                }
+            }
+        }
+        check::<f64>(1e-6);
+        check::<f32>(1e-1);
+    }
+
+    #[test]
+    fn unit_normal_does_not_depend_on_the_size_or_the_knot_domain() {
+        for size in [1e-8_f64, 1e-3, 1., 1e6] {
+            for domain in [1e-6, 1., 10., 1e8] {
+                let knots = vec![0., 0., domain, domain];
+                let plane = NurbsSurface3D::new(
+                    1,
+                    1,
+                    knots.clone(),
+                    knots,
+                    vec![
+                        vec![Point4::new(0., 0., 0., 1.), Point4::new(0., size, 0., 1.)],
+                        vec![
+                            Point4::new(size, 0., 0., 1.),
+                            Point4::new(size, size, 0., 1.),
+                        ],
+                    ],
+                );
+                let mid = domain * 0.5;
+                let normal = plane.unit_normal_at(mid, mid).unwrap();
+                assert_relative_eq!(normal, Vector3::z());
+                let normal = plane.cast::<f32>().unit_normal_at(mid as f32, mid as f32);
+                assert_relative_eq!(normal.unwrap(), Vector3::z());
             }
         }
     }
