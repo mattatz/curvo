@@ -251,6 +251,73 @@ fn knots_out_of_order_or_outside_the_domain_do_not_refine_a_curve() {
 }
 
 #[test]
+fn try_new_refuses_a_description_it_cannot_build() {
+    use crate::curve::NurbsCurve3D;
+    use nalgebra::Point4;
+    let points = || {
+        vec![
+            Point4::new(0., 0., 0., 1.),
+            Point4::new(1., 1., 0., 1.),
+            Point4::new(2., 0., 0., 1.),
+        ]
+    };
+    let knots = vec![0., 0., 0., 1., 1., 1.];
+    assert!(NurbsCurve3D::try_new(2, points(), knots.clone()).is_ok());
+
+    // A decreasing knot vector describes no curve; sorting it would build a different one.
+    assert!(NurbsCurve3D::try_new(2, points(), vec![0., 0., 1., 0., 1., 1.]).is_err());
+    // A NaN knot is an error, not a panic.
+    assert!(NurbsCurve3D::try_new(2, points(), vec![0., 0., f64::NAN, 1., 1., 1.]).is_err());
+
+    let mut nan = points();
+    nan[1].x = f64::NAN;
+    assert!(NurbsCurve3D::try_new(2, nan, knots.clone()).is_err());
+    let mut weightless = points();
+    weightless[1].w = 0.;
+    assert!(NurbsCurve3D::try_new(2, weightless, knots).is_err());
+}
+
+#[test]
+fn negative_weights_are_refused_as_input_but_not_by_operations() {
+    use crate::curve::NurbsCurve3D;
+    use crate::prelude::{NurbsSurface3D, Split, SplitSurfaceOption, UVDirection};
+    use nalgebra::{Point4, Vector3};
+
+    // the 240 degree arc of the unit circle as a single quadratic segment
+    let h = 0.75_f64.sqrt();
+    let points = vec![
+        Point4::new(h, -0.5, 0., 1.),
+        Point4::new(0., 1., 0., -0.5),
+        Point4::new(-h, -0.5, 0., 1.),
+    ];
+    let knots = vec![0., 0., 0., 1., 1., 1.];
+    assert!(NurbsCurve3D::try_new(2, points.clone(), knots.clone()).is_err());
+
+    let on_circle = |curve: &NurbsCurve3D<f64>| {
+        let (start, end) = curve.knots_domain();
+        for i in 0..=10 {
+            let p = curve.point_at(start + (end - start) * i as f64 / 10.);
+            assert_relative_eq!(p.x.hypot(p.y), 1., epsilon = 1e-10);
+        }
+    };
+    let arc = NurbsCurve3D::new_unchecked(2, points, knots.into());
+    let (left, right) = arc.try_split(0.3).unwrap();
+    on_circle(&left);
+    on_circle(&right);
+
+    let mut surface = NurbsSurface3D::extrude(&arc, &Vector3::z());
+    surface.try_boundary_curves().unwrap();
+    surface.try_refine_knot(vec![0.4], UVDirection::U).unwrap();
+    surface.try_refine_knot(vec![0.4], UVDirection::V).unwrap();
+    for direction in [UVDirection::U, UVDirection::V] {
+        surface.try_isocurve(0.5, direction).unwrap();
+        surface
+            .try_split(SplitSurfaceOption::new(0.5, direction))
+            .unwrap();
+    }
+}
+
+#[test]
 fn length_between_sums_to_the_length_on_an_unclamped_curve() {
     let curve = unclamped_curve();
     let (start, end) = curve.knots_domain();

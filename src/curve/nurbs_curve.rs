@@ -75,22 +75,38 @@ where
     /// let nurbs = NurbsCurve::try_new(3, control_points, knots);
     /// assert!(nurbs.is_ok());
     /// ```
+    ///
+    /// # Errors
+    /// Returns an error if there are too few control points for the degree, if the knot vector is
+    /// the wrong length, holds a non-finite knot or decreases anywhere
+    /// (see [`KnotVector::try_validate`]), or if a control point is not finite or has a weight that
+    /// is not positive. A decreasing knot vector is refused rather than sorted: sorting it would
+    /// return a different curve from the one that was described.
     pub fn try_new(
         degree: usize,
         control_points: Vec<OPoint<T, D>>,
-        mut knots: Vec<T>,
+        knots: Vec<T>,
     ) -> anyhow::Result<Self> {
-        ensure_curve(degree, control_points.len(), knots.len())?;
+        try_validate_control_points(&control_points)?;
+        Self::try_new_from_derived_points(degree, control_points, knots)
+    }
 
-        // The sort is stable, so knots already in order are left as they are.
-        if !knots.is_sorted() {
-            knots.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        }
-
+    /// [`NurbsCurve::try_new`] without the checks on the control points, for points derived from a
+    /// curve or a surface that already exists. [`NurbsCurve::new_unchecked`] and
+    /// [`NurbsSurface::new`](crate::surface::NurbsSurface::new) accept negative weights, which
+    /// evaluate as long as the weight function stays positive, so operations on such geometry must
+    /// not refuse them.
+    pub(crate) fn try_new_from_derived_points(
+        degree: usize,
+        control_points: Vec<OPoint<T, D>>,
+        knots: impl Into<KnotVector<T>>,
+    ) -> anyhow::Result<Self> {
+        let knots = knots.into();
+        knots.try_validate(degree, control_points.len())?;
         Ok(Self {
             degree,
             control_points,
-            knots: KnotVector::new(knots),
+            knots,
         })
     }
 
@@ -2347,18 +2363,6 @@ where
     }
 }
 
-/// Check that `count` control points and `knots` knots describe a curve of `degree`.
-pub(crate) fn ensure_curve(degree: usize, count: usize, knots: usize) -> anyhow::Result<()> {
-    anyhow::ensure!(count > degree, "Too few control points for curve");
-    anyhow::ensure!(
-        knots == count + degree + 1,
-        "Invalid number of knots, got {}, expected {}",
-        knots,
-        count + degree + 1
-    );
-    Ok(())
-}
-
 /// The control points and knots of a curve after inserting `knots_to_insert`, which must be in
 /// order, within the domain of the curve and not empty.
 pub(crate) fn refine_knot<T: FloatingPoint, D: DimName>(
@@ -2425,6 +2429,25 @@ where
     }
 
     (control_points_post, knots_post)
+}
+
+/// Check that every homogeneous control point is finite and has a positive weight, its last
+/// coordinate.
+pub(crate) fn try_validate_control_points<T: FloatingPoint, D: DimName>(
+    control_points: &[OPoint<T, D>],
+) -> anyhow::Result<()>
+where
+    DefaultAllocator: Allocator<D>,
+{
+    for p in control_points {
+        anyhow::ensure!(
+            p.iter().all(|c| c.is_finite()),
+            "Control point contains a non-finite coordinate"
+        );
+        let weight = p[D::dim() - 1];
+        anyhow::ensure!(weight > T::zero(), "Control point weight must be positive");
+    }
+    Ok(())
 }
 
 /// Dehomogenize a point

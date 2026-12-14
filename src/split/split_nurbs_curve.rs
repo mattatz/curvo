@@ -35,8 +35,8 @@ where
         let (cpts0, cpts1) = split.divide_control_points(cpts);
         let (knots0, knots1) = split.divide_knots(knots);
         Ok((
-            Self::try_new(degree, cpts0, knots0)?,
-            Self::try_new(degree, cpts1, knots1)?,
+            Self::try_new_from_derived_points(degree, cpts0, knots0)?,
+            Self::try_new_from_derived_points(degree, cpts1, knots1)?,
         ))
     }
 }

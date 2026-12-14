@@ -3,7 +3,6 @@ use nalgebra::{
 };
 
 use crate::{
-    curve::nurbs_curve::ensure_curve,
     misc::FloatingPoint,
     surface::{NurbsSurface, UVDirection},
 };
@@ -49,7 +48,7 @@ where
             UVDirection::U => {
                 let (knots, degree) = (self.u_knots(), self.u_degree());
                 let rows = control_points.len();
-                ensure_curve(degree, rows, knots.len())?;
+                knots.ensure_count(degree, rows)?;
                 anyhow::ensure!(
                     control_points.iter().all(|row| row.len() == columns),
                     "Control points are not a grid"
@@ -88,7 +87,7 @@ where
                 let (pts0, pts1): (Vec<_>, Vec<_>) = control_points
                     .iter()
                     .map(|row| {
-                        ensure_curve(degree, row.len(), knots.len())?;
+                        knots.ensure_count(degree, row.len())?;
                         let refined;
                         (refined, refined_knots) = split.refine(row, knots);
                         Ok(split.divide_control_points(refined))
