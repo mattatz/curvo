@@ -537,22 +537,7 @@ where
         let deriv = rational_derivatives(&ders, 1);
         let (du, dv) = (&deriv[1][0], &deriv[0][1]);
 
-        // The magnitudes of the terms that cancel where a derivative vanishes.
-        let idx = D::dim() - 1;
-        let (mut coords, mut weights) = (T::zero(), T::zero());
-        for row in &self.control_points[(span_u - self.u_degree)..=span_u] {
-            for p in &row[(span_v - self.v_degree)..=span_v] {
-                coords = p.iter().take(idx).fold(coords, |a, c| a.max(c.abs()));
-                weights = weights.max(p[idx].abs());
-            }
-        }
-        let magnitude = (coords + deriv[0][0].amax() * weights) / ders[0][0][idx].abs();
-        let error = |knots: &KnotVector<T>, span: usize, degree: usize| {
-            let factor = T::from_usize(8 * degree).unwrap() * T::default_epsilon();
-            magnitude * factor / (knots[span + 1] - knots[span])
-        };
-        let error_u = error(&self.u_knots, span_u, self.u_degree);
-        let error_v = error(&self.v_knots, span_v, self.v_degree);
+        let (error_u, error_v) = self.derivative_errors(span_u, span_v, &ders[0][0]);
 
         // Normalized first, so that the product of two small or large derivatives stays in range.
         // Where one of them is zero this compares NaN, which is false.
@@ -560,6 +545,32 @@ where
         let normal = (du / norm_u).cross(&(dv / norm_v));
         let sin = normal.norm();
         (sin > error_u / norm_u + error_v / norm_v).then(|| normal / sin)
+    }
+
+    /// Estimate the rounding errors of `dS/du` and `dS/dv` in the given knot spans, where `point` is
+    /// the homogeneous point they are evaluated at.
+    fn derivative_errors(&self, span_u: usize, span_v: usize, point: &OVector<T, D>) -> (T, T) {
+        // The magnitudes of the terms that cancel where a derivative vanishes.
+        let idx = D::dim() - 1;
+        let max_abs = |p: &OVector<T, D>| p.iter().take(idx).fold(T::zero(), |a, c| a.max(c.abs()));
+        let (mut coords, mut weights) = (T::zero(), T::zero());
+        for row in &self.control_points[(span_u - self.u_degree)..=span_u] {
+            for p in &row[(span_v - self.v_degree)..=span_v] {
+                coords = coords.max(max_abs(&p.coords));
+                weights = weights.max(p[idx].abs());
+            }
+        }
+        let weight = point[idx].abs();
+        let magnitude = (coords + max_abs(point) / weight * weights) / weight;
+
+        let error = |knots: &KnotVector<T>, span: usize, degree: usize| {
+            let factor = T::from_usize(8 * degree).unwrap() * T::default_epsilon();
+            magnitude * factor / (knots[span + 1] - knots[span])
+        };
+        (
+            error(&self.u_knots, span_u, self.u_degree),
+            error(&self.v_knots, span_v, self.v_degree),
+        )
     }
 
     /// Evaluate the point and normal at the given u, v parameters
