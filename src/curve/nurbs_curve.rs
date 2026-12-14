@@ -476,6 +476,9 @@ where
     }
 
     /// Evaluate the curve at a given parameter to get a tangent vector
+    ///
+    /// At an interior knot this is the value from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     pub fn tangent_at(&self, u: T) -> OVector<T, DimNameDiff<D, U1>>
     where
         D: DimNameSub<U1>,
@@ -486,6 +489,11 @@ where
     }
 
     /// Compute curvature at a given parameter
+    ///
+    /// At an interior knot this is the curvature of the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`]. A corner between two straight parts therefore has a
+    /// `kappa` of zero, so a search for the minimum radius of curvature has to look for corners
+    /// separately.
     /// # Example
     /// ```
     /// use curvo::prelude::*;
@@ -511,6 +519,9 @@ where
     }
 
     /// Compute second order derivative at a given parameter.
+    ///
+    /// At an interior knot this is the value from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     pub fn second_derivative_at(&self, u: T) -> OVector<T, DimNameDiff<D, U1>>
     where
         D: DimNameSub<U1>,
@@ -521,6 +532,9 @@ where
     }
 
     /// Evaluate the curve at a given parameter to get a point & tangent vector at the same time
+    ///
+    /// At an interior knot the tangent is the one from the right-hand side; see
+    /// [`NurbsCurve::rational_derivatives`].
     #[allow(clippy::type_complexity)]
     pub fn point_tangent_at(
         &self,
@@ -538,6 +552,34 @@ where
     }
 
     /// Evaluate the rational derivatives at a given parameter
+    ///
+    /// The derivatives are those of the knot span that contains `u`. At an interior knot that is
+    /// the span on its right, and at the end of the domain it is the last span. Where the
+    /// derivatives jump at a knot, e.g. at a corner, the left-hand values are not reported.
+    ///
+    /// Use [`Discontinuity::discontinuity_iter`](crate::discontinuity::Discontinuity::discontinuity_iter)
+    /// to find such knots. `DiscontinuityType::C1` also reports knots where only the speed of the
+    /// parameterization changes, so compare the tangent directions on both sides to tell a corner.
+    /// # Example
+    /// ```
+    /// use curvo::prelude::*;
+    /// use nalgebra::{Point2, Vector2};
+    /// use approx::assert_relative_eq;
+    /// // a 90 degree corner at the second point
+    /// let corner = NurbsCurve2D::polyline(
+    ///     &[Point2::new(0., 0.), Point2::new(1., 0.), Point2::new(1., 1.)],
+    ///     false,
+    /// );
+    /// assert_relative_eq!(corner.tangent_at(1. - 1e-6), Vector2::x());
+    /// assert_relative_eq!(corner.tangent_at(1.), Vector2::y());
+    /// assert_relative_eq!(corner.curvature_at(1.).unwrap().kappa(), 0.);
+    ///
+    /// let (start, end) = corner.knots_domain();
+    /// let knots: Vec<f64> = corner
+    ///     .discontinuity_iter(DiscontinuityType::C1, start, end)
+    ///     .collect();
+    /// assert_eq!(knots, vec![1.]);
+    /// ```
     pub fn rational_derivatives(&self, u: T, derivs: usize) -> Vec<OVector<T, DimNameDiff<D, U1>>>
     where
         D: DimNameSub<U1>,
@@ -765,6 +807,62 @@ where
             .map(|s| compute_bezier_segment_length(s, u, &gauss))
             .reduce(T::add);
         length.ok_or(anyhow::anyhow!("Failed to compute the length of the curve"))
+    }
+
+    /// Compute the arc length of the curve between two parameters.
+    ///
+    /// The parameters are clamped to the knot domain and may be given in either order. The length
+    /// is integrated per Bezier segment the same way as [`NurbsCurve::try_length`], so
+    /// `try_length_between(start, end)` over the whole domain agrees with `try_length()`.
+    /// # Example
+    /// ```
+    /// use curvo::prelude::*;
+    /// use nalgebra::{Point2, Vector2};
+    /// use approx::assert_relative_eq;
+    /// let unit_circle = NurbsCurve2D::try_circle(
+    ///     &Point2::origin(),
+    ///     &Vector2::x(),
+    ///     &Vector2::y(),
+    ///     1.
+    /// ).unwrap();
+    /// let (start, end) = unit_circle.knots_domain();
+    /// let quarter = start + (end - start) / 4.;
+    /// let length = unit_circle.try_length_between(start, quarter).unwrap();
+    /// assert_relative_eq!(length, std::f64::consts::FRAC_PI_2, epsilon = 1e-10);
+    /// let whole = unit_circle.try_length_between(end, start).unwrap();
+    /// assert_relative_eq!(whole, unit_circle.try_length().unwrap(), epsilon = 1e-10);
+    /// ```
+    pub fn try_length_between(&self, start: T, end: T) -> anyhow::Result<T>
+    where
+        D: DimNameSub<U1>,
+        DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
+    {
+        anyhow::ensure!(
+            start.is_finite() && end.is_finite(),
+            "Parameters must be finite"
+        );
+        let (lo, hi) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        let (lo, hi) = (self.knots_constrain(lo), self.knots_constrain(hi));
+        let segments = self.try_decompose()?;
+        let gauss = GaussLegendre::new(NonZeroUsize::new(16 + self.degree).unwrap());
+
+        let length = segments
+            .iter()
+            .map(|s| {
+                let (a, b) = s.knots_domain();
+                let (a, b) = (a.max(lo), b.min(hi));
+                if a < b {
+                    compute_bezier_segment_length_between(s, a, b, &gauss)
+                } else {
+                    T::zero()
+                }
+            })
+            .fold(T::zero(), T::add);
+        Ok(length)
     }
 
     /// Compute the parameter at a given length
@@ -2225,8 +2323,28 @@ where
     (start.0 + end.0) * inv
 }
 
-/// Compute the length of a Bezier segment of a NURBS curve
-/// by gauss-legendre quadrature
+/// Compute the length of a Bezier segment of a NURBS curve between two parameters inside its
+/// domain by gauss-legendre quadrature
+fn compute_bezier_segment_length_between<T: FloatingPoint, D>(
+    s: &NurbsCurve<T, D>,
+    start: T,
+    end: T,
+    gauss: &GaussLegendre,
+) -> T
+where
+    D: DimName + DimNameSub<U1>,
+    DefaultAllocator: Allocator<D>,
+    DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
+{
+    let sum = gauss.integrate(start.to_f64().unwrap(), end.to_f64().unwrap(), |x| {
+        let x = T::from_f64(x).unwrap();
+        let deriv = s.rational_derivatives(x, 1);
+        deriv[1].norm().to_f64().unwrap()
+    });
+    T::from_f64(sum).unwrap()
+}
+
+/// Compute the length of a Bezier segment of a NURBS curve from its start to `u`
 fn compute_bezier_segment_length<T: FloatingPoint, D>(
     s: &NurbsCurve<T, D>,
     u: T,
@@ -2239,16 +2357,7 @@ where
 {
     let (start, end) = s.knots_domain();
     if start + T::default_epsilon() < u {
-        let t = end.min(u);
-        let left = start.to_f64().unwrap();
-        let right = t.to_f64().unwrap();
-        let sum = gauss.integrate(left, right, |x| {
-            let x = T::from_f64(x).unwrap();
-            let deriv = s.rational_derivatives(x, 1);
-            let tan = deriv[1].norm();
-            tan.to_f64().unwrap()
-        });
-        T::from_f64(sum).unwrap()
+        compute_bezier_segment_length_between(s, start, end.min(u), gauss)
     } else {
         T::zero()
     }
