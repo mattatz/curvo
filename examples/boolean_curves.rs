@@ -96,13 +96,14 @@ fn setup(
                        sequence: bool| {
         let curves: Vec<&NurbsCurve2D<f64>> = match curve {
             CurveVariant::Curve(c) => vec![c],
-            CurveVariant::Compound(c) => c.spans().iter().collect_vec(),
+            CurveVariant::Compound(c) => c.spans().iter().map(|s| s.curve()).collect_vec(),
             CurveVariant::Region(r) => {
-                let ex = r.exterior().spans().iter().collect_vec();
+                let ex = r.exterior().spans();
                 r.interiors()
                     .iter()
                     .flat_map(|i| i.spans())
                     .chain(ex)
+                    .map(|s| s.curve())
                     .collect()
             }
         };
