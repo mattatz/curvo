@@ -8,7 +8,7 @@ use crate::{
     split::Split,
 };
 
-use super::{BoundingBox, BoundingBoxTree};
+use super::{is_winding, middle_interior_knot, BoundingBox, BoundingBoxTree, WINDING_DIVISIONS};
 
 /// A struct representing a bounding box tree with curve in D space.
 #[derive(Clone)]
@@ -48,6 +48,19 @@ where
         Self::new(curve, Some(tolerance))
     }
 
+    /// The knot this node is divided at once it is as short as the tolerance.
+    fn interior_knot(&self) -> Option<T> {
+        middle_interior_knot(self.curve.knots(), self.curve.degree(), self.tolerance)
+    }
+
+    fn half(&self, curve: NurbsCurve<T, D>) -> Self {
+        Self {
+            curve: Cow::Owned(curve),
+            tolerance: self.tolerance,
+            sequence: self.sequence,
+        }
+    }
+
     pub fn curve(&self) -> &NurbsCurve<T, D> {
         self.curve.as_ref()
     }
@@ -63,31 +76,27 @@ where
     DefaultAllocator: Allocator<D>,
     DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
 {
-    /// Check if the curve is dividable or not.
+    /// Check if the curve is dividable or not: until it is as short as the tolerance, is a
+    /// single span and hardly turns. However short, a curve that turns back and forth, a
+    /// polyline at each of its control points, may meet something several times.
     fn is_dividable(&self) -> bool {
         let interval = self.curve.knots_domain_interval();
-        interval > self.tolerance || {
-            match self.curve.degree() {
-                1 => {
-                    // Avoid degeneracy case for polyline curves as following:
-                    //   |     /
-                    //   |    /
-                    // --+--+------- <- intersected at 2 points
-                    //   | /
-                    //   |/
-                    // In the case of a polyline, it may not be possible to detect two intersections when it crosses near a control point.
-                    // Therefore, when working with polylines, it is advisable to impose a constraint such that the bounding box contains two control points.
-                    interval >= T::from_f64(1e-4).unwrap() && self.curve.control_points().len() >= 3
-                }
-                _ => false,
-            }
-        }
+        interval > self.tolerance
+            || self.interior_knot().is_some()
+            || (interval * T::from_usize(WINDING_DIVISIONS).unwrap() > self.tolerance
+                && is_winding(self.curve.control_points_iter()))
     }
 
     /// Try to divide the curve into two parts.
     fn try_divide(&self) -> anyhow::Result<(Self, Self)> {
         let (min, max) = self.curve.knots_domain();
         let interval = max - min;
+        if interval <= self.tolerance {
+            if let Some(knot) = self.interior_knot() {
+                let (head, tail) = self.curve.try_split(knot)?;
+                return Ok((self.half(head), self.half(tail)));
+            }
+        }
         let mid = (min + max) / T::from_usize(2).unwrap();
 
         // Off the exact middle, where regular geometry tends to have its intersections, by up

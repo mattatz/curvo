@@ -6,8 +6,8 @@ use std::cmp::Ordering;
 use argmin::core::{ArgminFloat, CostFunction, Error, Executor, Gradient, State};
 use itertools::Itertools;
 use nalgebra::{
-    allocator::Allocator, DefaultAllocator, DimName, DimNameDiff, DimNameSub, OPoint, RealField,
-    SMatrix, SVector, U1,
+    allocator::Allocator, DefaultAllocator, DimName, DimNameDiff, DimNameSub, OPoint, OVector,
+    RealField, SMatrix, SVector, U1,
 };
 
 use crate::{
@@ -147,7 +147,7 @@ impl<T: FloatingPoint, const N: usize> Scales<T, N> {
     /// An intersection at the end of a domain is found a hair inside it or a hair outside, so
     /// what is outside is clamped rather than refused, and how far apart the geometry is there
     /// decides whether it is an intersection.
-    fn solve<O>(
+    pub(crate) fn solve<O>(
         &self,
         problem: &O,
         options: &CurveIntersectionSolverOptions<T>,
@@ -182,6 +182,80 @@ impl<T: FloatingPoint, const N: usize> Scales<T, N> {
         let clamped =
             SVector::from_fn(|i, _| RealField::clamp(found[i], self.start[i], self.end[i]));
         Some((clamped, std::array::from_fn(|i| clamped[i] != found[i])))
+    }
+
+    /// The intersections in a pair of leaves, over `leaf` in each parameter: what Gauss-Newton finds
+    /// from the start of the leaves, from their end and from their middle.
+    ///
+    /// Two of these may lead to the same one of several intersections. The start and the end from
+    /// which it does not find any in the leaves are left to `fallback`, which takes longer and
+    /// gets there from further away.
+    pub(crate) fn solve_leaf_with(
+        &self,
+        leaf: [(T, T); N],
+        linearize: impl Fn(&SVector<T, N>) -> Linearized<T, N>,
+        fallback: impl Fn(SVector<T, N>) -> Option<SVector<T, N>>,
+    ) -> [Option<SVector<T, N>>; 3] {
+        let half = T::from_f64(0.5).unwrap();
+        let solve = |init: SVector<T, N>| {
+            let (found, distance) = self.polish(init, &linearize);
+            let inside = (0..N).all(|i| {
+                let (start, end) = leaf[i];
+                let slack = (end - start) * half;
+                found[i] >= start - slack && found[i] <= end + slack
+            });
+            (inside && distance < self.minimum_distance).then_some(found)
+        };
+        let ends = [
+            SVector::from_fn(|i, _| leaf[i].0),
+            SVector::from_fn(|i, _| leaf[i].1),
+        ];
+        let [start, end] = ends.map(|init| {
+            solve(init).or_else(|| fallback(init).map(|found| self.polish(found, &linearize).0))
+        });
+        let middle = SVector::from_fn(|i, _| (leaf[i].0 + leaf[i].1) * half);
+        [start, end, solve(middle)]
+    }
+
+    /// Bring `parameters`, which the solver stopped at, onto the intersection it stopped short
+    /// of, by Gauss-Newton: the solver ends once the two objects are close, and where they cross
+    /// at a small angle, close is a long way from the intersection.
+    ///
+    /// `linearize` is the two objects near some parameters. What is returned, with how far apart
+    /// the objects are there, is no further apart than what is given.
+    fn polish(
+        &self,
+        parameters: SVector<T, N>,
+        linearize: impl Fn(&SVector<T, N>) -> Linearized<T, N>,
+    ) -> (SVector<T, N>, T) {
+        const STEPS: usize = 8;
+        let converged = self.size * T::default_epsilon();
+        let mut best = parameters;
+        let mut here = linearize(&best);
+        for _ in 0..STEPS {
+            if here.distance <= converged {
+                break;
+            }
+            // in the scales of the problem, so that the parameters are alike
+            let unit = self.unit / self.size;
+            let normal = SMatrix::<T, N, N>::from_fn(|i, j| here.normal[i][j] * unit[i] * unit[j]);
+            let slope = SVector::<T, N>::from_fn(|i, _| here.slope[i] * unit[i]);
+            let Some(inverse) = normal.try_inverse() else {
+                break;
+            };
+            let next = best - (inverse * slope).component_mul(&unit);
+            if !next.iter().all(|parameter| parameter.is_finite()) {
+                break;
+            }
+            let next =
+                SVector::from_fn(|i, _| RealField::clamp(next[i], self.start[i], self.end[i]));
+            let there = linearize(&next);
+            if there.distance >= here.distance {
+                break;
+            }
+            (best, here) = (next, there);
+        }
+        (best, here.distance)
     }
 
     /// Choose the intersections among the `candidates` the solver found, one for every pair of
@@ -230,6 +304,31 @@ impl<T: FloatingPoint, const N: usize> Scales<T, N> {
             })
             .map(|(_, parameters)| parameters)
             .collect()
+    }
+}
+
+/// The vector between two objects at some parameters, to the first order: how long it is, and the
+/// normal equations of the step that brings it to zero.
+pub(crate) struct Linearized<T, const N: usize> {
+    distance: T,
+    normal: [[T; N]; N],
+    slope: [T; N],
+}
+
+impl<T: FloatingPoint, const N: usize> Linearized<T, N> {
+    /// `difference` is the vector, `derivatives` its derivative in each parameter.
+    pub(crate) fn new<D: DimName>(
+        difference: OVector<T, D>,
+        derivatives: [&OVector<T, D>; N],
+    ) -> Self
+    where
+        DefaultAllocator: Allocator<D>,
+    {
+        Self {
+            distance: difference.norm(),
+            normal: derivatives.map(|a| derivatives.map(|b| a.dot(b))),
+            slope: derivatives.map(|a| a.dot(&difference)),
+        }
     }
 }
 
