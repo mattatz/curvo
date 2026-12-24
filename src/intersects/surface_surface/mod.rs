@@ -11,12 +11,14 @@
 //! * `trace` follows a branch from a point on it to where it ends.
 //! * `intersect` puts them together.
 //! * `intersection_surface_surface` is the intersection as it is given to the user.
+//! * `intersection_trimmed_surface` keeps of it what is in the regions of trimmed surfaces.
 
 mod contact;
 mod crease;
 mod evaluate;
 mod intersect;
 pub mod intersection_surface_surface;
+pub mod intersection_trimmed_surface;
 mod patch;
 mod seed;
 mod trace;
