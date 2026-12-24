@@ -5,7 +5,7 @@ use nalgebra::{
 
 use crate::{
     curve::NurbsCurve,
-    intersects::solve::{closest_to_an_end, curve_scale, surface_scale, Scales},
+    intersects::solve::{closest_to_an_end, curve_scale, surface_scale, Linearized, Scales},
     misc::FloatingPoint,
     prelude::{
         BoundingBoxTraversal, CurveBoundingBoxTree, CurveIntersectionSolverOptions, Intersects,
@@ -78,12 +78,18 @@ where
         let traversed =
             BoundingBoxTraversal::try_traverse_with_tolerance(ta, tb, scales.minimum_distance())?;
 
+        let linearize = |param: &Vector3<T>| {
+            let a = self.rational_derivatives(param.y, param.z, 1);
+            let b = other.rational_derivatives(param.x, 1);
+            Linearized::new(&a[0][0] - &b[0], [&-&b[1], &a[1][0], &a[0][1]])
+        };
         let candidates = traversed.into_pairs_iter().flat_map(|(a, b)| {
             let (surface, curve) = (a.surface_owned(), b.curve_owned());
             let problem = SurfaceCurveIntersectionProblem::new(&surface, &curve);
             let (u, v) = surface.knots_domain();
-            let found = scales.solve_leaf(&problem, &options, [curve.knots_domain(), u, v]);
-            found.into_iter().flatten().map(|(param, past)| {
+            let leaf = [curve.knots_domain(), u, v];
+            let found = scales.solve_leaf_with(leaf, linearize, |init| {
+                let (param, past) = scales.solve(&problem, &options, init)?;
                 let (t, (u, v)) = closest_to_an_end(
                     (param.x, past[0]),
                     ((param.y, param.z), past[1] || past[2]),
@@ -93,8 +99,9 @@ where
                         self.find_closest_parameter(&other.point_at(*t), hint).ok()
                     },
                 );
-                Vector3::new(t, u, v)
-            })
+                Some(Vector3::new(t, u, v))
+            });
+            found.into_iter().flatten()
         });
 
         let distance_at =
