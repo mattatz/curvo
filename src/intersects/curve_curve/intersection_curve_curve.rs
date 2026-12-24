@@ -7,7 +7,7 @@ use nalgebra::{
 
 use crate::{
     curve::NurbsCurve,
-    intersects::solve::{closest_to_an_end, curve_scale, group_in_order, Scales},
+    intersects::solve::{closest_to_an_end, curve_scale, group_in_order, Linearized, Scales},
     knot::KnotVector,
     misc::{find_line_string_intersection, to_line_string_helper, FloatingPoint},
     prelude::{BoundingBoxTraversal, CurveBoundingBoxTree, HasIntersection, Intersects},
@@ -89,20 +89,26 @@ where
         let traversed =
             BoundingBoxTraversal::try_traverse_with_tolerance(ta, tb, scales.minimum_distance())?;
 
+        let linearize = |param: &Vector2<T>| {
+            let a = self.rational_derivatives(param[0], 1);
+            let b = other.rational_derivatives(param[1], 1);
+            Linearized::new(&a[0] - &b[0], [&a[1], &-&b[1]])
+        };
         let candidates = traversed.into_pairs_iter().flat_map(|(a, b)| {
             let (ca, cb) = (a.curve_owned(), b.curve_owned());
             let problem = CurveIntersectionProblem::new(&ca, &cb);
             let leaf = [ca.knots_domain(), cb.knots_domain()];
-            let found = scales.solve_leaf(&problem, &options, leaf);
-            found.into_iter().flatten().map(|(param, past)| {
+            let found = scales.solve_leaf_with(leaf, linearize, |init| {
+                let (param, past) = scales.solve(&problem, &options, init)?;
                 let (ta, tb) = closest_to_an_end(
                     (param[0], past[0]),
                     (param[1], past[1]),
                     |tb| self.find_closest_parameter(&other.point_at(*tb)).ok(),
                     |ta| other.find_closest_parameter(&self.point_at(*ta)).ok(),
                 );
-                Vector2::new(ta, tb)
-            })
+                Some(Vector2::new(ta, tb))
+            });
+            found.into_iter().flatten()
         });
 
         let distance_at =
@@ -448,5 +454,41 @@ mod tests {
         assert_eq!(intersections.len(), 2);
         assert!((intersections[0].a().0 - Point2::new(0., 0.)).norm() < 1e-5);
         assert!((intersections[1].a().0 - Point2::new(3., 0.)).norm() < 1e-5);
+    }
+
+    #[test]
+    fn every_intersection_of_a_curve_of_many_spans_is_found() {
+        // Up and down 100 times: there are more spans than the domain is divided into.
+        let count = 200;
+        let points = (0..count)
+            .map(|i| Point2::new(i as f64 / 10., if i % 2 == 0 { -1. } else { 1. }))
+            .collect_vec();
+        let wave = NurbsCurve2D::<f64>::interpolate(&points, 3).unwrap();
+        let line =
+            NurbsCurve2D::<f64>::polyline(&[Point2::new(-1., 0.1), Point2::new(21., 0.1)], false);
+        let intersections = wave.find_intersection(&line, None).unwrap();
+        assert_eq!(intersections.len(), count - 1);
+        for it in &intersections {
+            assert!((it.a().0 - it.b().0).norm() < 1e-9);
+        }
+        assert_eq!(
+            line.find_intersection(&wave, None).unwrap().len(),
+            count - 1
+        );
+    }
+
+    #[test]
+    fn a_shallow_intersection_is_exact() {
+        // 1e-4 under the top of the circle
+        let y = 1. - 1e-4;
+        let under =
+            NurbsCurve2D::<f64>::polyline(&[Point2::new(-2., y), Point2::new(2., y)], false);
+        let intersections = circle(Point2::origin())
+            .find_intersection(&under, None)
+            .unwrap();
+        assert_eq!(intersections.len(), 2);
+        for it in &intersections {
+            assert!((it.a().0.x.abs() - (1. - y * y).sqrt()).abs() < 1e-9);
+        }
     }
 }

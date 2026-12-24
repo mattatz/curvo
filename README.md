@@ -22,13 +22,17 @@ The modeling operations for NURBS surfaces supported by this library currently i
 
 <img width="360px" alt="Revolve the profile curve around an z-axis by PI radians to create a NURBS surface" src="https://github.com/mattatz/curvo/assets/1085910/3456dc46-9977-446e-8d5c-eafe109093a7">
 
-The supported features also include finding the closest point on NURBS curves, finding intersections between two NURBS curves, and dividing based on arc length.
+The supported features also include finding the closest point on NURBS curves, finding intersections between two NURBS curves, a surface and a curve, or two surfaces, and dividing based on arc length.
 
 <img src="https://github.com/mattatz/curvo/assets/1085910/f07cf1c4-3994-44d1-95a6-86a8feaf3d2e" width="360px" alt="Find closest point on the NURBS curve" />
 
 <img src="https://github.com/mattatz/curvo/assets/1085910/dd453a50-46ca-4279-b547-c1a667d885a9" width="360px" alt="Divide the NURBS curve based on arc length" />
 
 <img src="https://github.com/mattatz/curvo/assets/1085910/8f29cb4b-d3d5-4553-9f41-deb8cc63b132" width="360px" alt="Find intersection points between two NURBS curves" />
+
+Two surfaces intersect along NURBS curves, given both in space and in the parameters of each surface ([example](examples/intersect_surfaces.rs)).
+
+<img src="docs/intersect_surfaces.png" width="360px" alt="Intersection curves between a free-form surface and a torus" />
 
 ## Additional features
 

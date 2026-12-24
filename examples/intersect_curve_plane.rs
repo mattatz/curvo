@@ -1,12 +1,12 @@
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::{CORNFLOWER_BLUE, TOMATO},
     mesh::{PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin, InfiniteGridSettings};
 
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 use bevy_points::{plugin::PointsPlugin, prelude::PointsMaterial};
@@ -108,15 +108,15 @@ fn setup(
         Transform::from_translation(center + Vec3::new(0., 0., 8.)).looking_at(center, Vec3::Y),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle {
-        settings: InfiniteGridSettings {
+    commands.spawn((
+        InfiniteGrid,
+        InfiniteGridSettings {
             x_axis_color: Color::BLACK,
             z_axis_color: Color::BLACK,
             ..Default::default()
         },
-        transform: Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2)),
-        ..Default::default()
-    });
+        Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2)),
+    ));
 }
 
 #[allow(clippy::type_complexity)]

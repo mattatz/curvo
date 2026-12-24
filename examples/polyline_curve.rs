@@ -1,9 +1,9 @@
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::{
     camera::ScalingMode,
     color::palettes::css::{TOMATO, WHITE},
     prelude::*,
 };
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 use bevy_points::{

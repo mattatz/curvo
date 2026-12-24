@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::{prelude::*, window::WindowResolution};
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_normal_material::plugin::NormalMaterialPlugin;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};

@@ -1,9 +1,12 @@
+use itertools::Itertools;
 use nalgebra::{
-    allocator::Allocator, Const, DefaultAllocator, DimName, DimNameDiff, DimNameSub, U1,
+    allocator::Allocator, Const, DefaultAllocator, DimName, DimNameDiff, DimNameSub, OPoint, U1,
 };
 
 use crate::{
     bounding_box::BoundingBox,
+    curve::nurbs_curve::dehomogenize,
+    knot::KnotVector,
     misc::{FloatingPoint, Plane},
 };
 
@@ -46,3 +49,49 @@ where
     }
     vec![tree]
 }
+
+/// The middle one of the knots inside the domain of `knots`, if there is any, where a node that
+/// is as small as the `tolerance` of its tree is divided into its spans.
+///
+/// A knot next to an end of the domain, closer than a rounding error of the tolerance, is taken
+/// to be at that end: it leaves nothing on the other side to divide from.
+pub(super) fn middle_interior_knot<T: FloatingPoint>(
+    knots: &KnotVector<T>,
+    degree: usize,
+    tolerance: T,
+) -> Option<T> {
+    let (start, end) = knots.domain(degree);
+    let gap = tolerance * T::default_epsilon().sqrt();
+    let knots = knots.as_slice();
+    let first = knots.partition_point(|knot| *knot <= start + gap);
+    let last = knots.partition_point(|knot| *knot < end - gap);
+    (first < last).then(|| knots[(first + last) / 2])
+}
+
+/// Whether a polygon through homogeneous control points turns by more than an eighth of a turn
+/// in all, and with it possibly the geometry it controls, which turns by no more than that.
+///
+/// Geometry that turns back and forth within a node may meet something there several times.
+pub(super) fn is_winding<'a, T: FloatingPoint, D>(
+    control_points: impl Iterator<Item = &'a OPoint<T, D>>,
+) -> bool
+where
+    D: DimName + DimNameSub<U1>,
+    DefaultAllocator: Allocator<D>,
+    DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
+{
+    let turn: T = control_points
+        .filter_map(dehomogenize)
+        .tuple_windows()
+        .map(|(a, b)| b - a)
+        // points in the same place, at the pole of a sphere for one, are no leg of the polygon
+        .filter(|leg| leg.norm_squared() > T::zero())
+        .tuple_windows()
+        .map(|(a, b)| a.angle(&b))
+        .fold(T::zero(), |a, b| a + b);
+    turn > T::frac_pi_4()
+}
+
+/// How many times smaller than the tolerance of its tree a node that is winding is divided. A
+/// cusp turns by as much however small the node around it is.
+pub(super) const WINDING_DIVISIONS: usize = 16;

@@ -92,12 +92,14 @@ pub struct LineMaterialPlugin;
 
 impl Plugin for LineMaterialPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
-        // Use Shader::from_wgsl_direct to bypass naga_oil preprocessing,
-        // then bevy's pipeline will process #{MATERIAL_BIND_GROUP} at pipeline creation time.
-        let shader_source = include_str!("shaders/line_material.wgsl");
+        let shader_source = include_str!("shaders/line_material.wesl");
         app.world_mut()
             .resource_mut::<Assets<Shader>>()
-            .insert(&SHADER_HANDLE, Shader::from_wgsl(shader_source, file!()));
+            .insert(
+                &SHADER_HANDLE,
+                Shader::from_wesl(shader_source, "shaders/line_material.wesl"),
+            )
+            .unwrap();
         app.add_plugins(MaterialPlugin::<LineMaterial>::default());
     }
 }

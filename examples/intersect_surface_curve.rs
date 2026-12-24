@@ -1,10 +1,10 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::TOMATO,
     mesh::{PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin, InfiniteGridSettings};
 
 use bevy_normal_material::{plugin::NormalMaterialPlugin, prelude::NormalMaterial};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -195,14 +195,14 @@ fn setup(
         Transform::from_translation(center + Vec3::new(3., 3., 3.)).looking_at(center, Vec3::Y),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle {
-        settings: InfiniteGridSettings {
+    commands.spawn((
+        InfiniteGrid,
+        InfiniteGridSettings {
             x_axis_color: Color::BLACK,
             z_axis_color: Color::BLACK,
             ..Default::default()
         },
-        ..Default::default()
-    });
+    ));
 }
 
 #[allow(clippy::type_complexity)]

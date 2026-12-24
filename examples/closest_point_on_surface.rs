@@ -1,10 +1,10 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::WHITE,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -157,7 +157,7 @@ fn setup(
         Transform::from_translation(Vec3::new(0., 2.5, 10.)),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 
     let u_div = 8;
     let v_div = 8;

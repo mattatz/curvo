@@ -1,11 +1,11 @@
 use std::ops::Range;
 
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::{
     color::palettes::css::WHITE,
     mesh::{PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_normal_material::plugin::NormalMaterialPlugin;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -74,7 +74,7 @@ fn setup(mut commands: Commands, mut settings: ResMut<Setting>) {
         Transform::from_translation(Vec3::new(0., 0., 3.)),
         PanOrbitCamera::default(),
     ));
-    // commands.spawn(InfiniteGridBundle::default());
+    // commands.spawn(InfiniteGrid);
 }
 
 fn animate(

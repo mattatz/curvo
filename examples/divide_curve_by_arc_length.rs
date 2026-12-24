@@ -1,3 +1,4 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::{ALICE_BLUE, AQUAMARINE, WHITE, YELLOW},
@@ -5,7 +6,6 @@ use bevy::{
     prelude::*,
 };
 use bevy_egui::{egui, EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::plugin::NormalMaterialPlugin;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -114,7 +114,7 @@ fn setup(
         Transform::from_translation(Vec3::new(0., 2.5, 10.)),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 }
 
 fn update_ui(
@@ -125,7 +125,7 @@ fn update_ui(
     let profile = profile.single().unwrap();
     egui::Window::new("divide curve by arc length example")
         .collapsible(false)
-        .drag_to_scroll(false)
+        .drag_to_scroll(bevy_egui::egui::containers::scroll_area::DragScroll::Never)
         .default_width(420.)
         .min_width(420.)
         .max_width(420.)
