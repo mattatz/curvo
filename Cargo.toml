@@ -65,6 +65,10 @@ rayon = ["dep:rayon"]
 serde = ["dep:serde"]
 approx = ["dep:approx"]
 
+# The examples intersect and tessellate every frame, too slow to follow without optimization.
+[profile.dev]
+opt-level = 1
+
 [[bench]]
 name = "evaluation"
 harness = false
@@ -188,6 +192,11 @@ required-features = ["bevy"]
 [[example]]
 name = "intersect_surface_curve"
 path = "examples/intersect_surface_curve.rs"
+required-features = ["bevy"]
+
+[[example]]
+name = "intersect_surfaces"
+path = "examples/intersect_surfaces.rs"
 required-features = ["bevy"]
 
 [[example]]
