@@ -1,3 +1,4 @@
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::window::WindowResolution;
 use bevy::{
     camera::ScalingMode,
@@ -5,7 +6,6 @@ use bevy::{
     mesh::VertexAttributeValues,
     prelude::*,
 };
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 use bevy_points::{

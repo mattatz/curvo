@@ -1,3 +1,4 @@
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::window::WindowResolution;
 use bevy::{
     camera::ScalingMode,
@@ -5,7 +6,6 @@ use bevy::{
     prelude::*,
 };
 use bevy_egui::{egui, EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 use bevy_points::plugin::PointsPlugin;
@@ -175,7 +175,7 @@ fn update_ui(
     let mut changed = false;
     egui::Window::new("offset curve")
         .collapsible(false)
-        .drag_to_scroll(false)
+        .drag_to_scroll(bevy_egui::egui::containers::scroll_area::DragScroll::Never)
         .default_width(420.)
         .min_width(420.)
         .max_width(420.)

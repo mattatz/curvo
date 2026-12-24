@@ -1,7 +1,7 @@
 use std::f64::consts::FRAC_PI_2;
 
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::{color::palettes::css::TOMATO, prelude::*};
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy::window::WindowResolution;
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};

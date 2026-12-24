@@ -1,11 +1,11 @@
 use std::f64::consts::TAU;
 
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::{
     camera::ScalingMode,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};

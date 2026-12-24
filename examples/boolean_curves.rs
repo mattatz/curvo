@@ -1,10 +1,10 @@
+use bevy::dev_tools::infinite_grid::InfiniteGridPlugin;
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::{BLUE, GREEN, ORANGE, PURPLE, RED, WHITE},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::InfiniteGridPlugin;
 
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};

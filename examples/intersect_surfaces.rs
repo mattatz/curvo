@@ -1,5 +1,5 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::{color::palettes::css::TOMATO, prelude::*, window::WindowResolution};
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy_normal_material::{plugin::NormalMaterialPlugin, prelude::NormalMaterial};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 use itertools::Itertools;
@@ -50,7 +50,11 @@ fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut normal_materials: ResMut<Assets<NormalMaterial>>,
+    mut gizmos: ResMut<GizmoConfigStore>,
 ) {
+    // the curves are on the surfaces: draw them in front
+    gizmos.config_mut::<DefaultGizmoConfigGroup>().0.depth_bias = -1.;
+
     let material = normal_materials.add(NormalMaterial {
         opacity: 0.35,
         cull_mode: None,
@@ -101,14 +105,14 @@ fn setup(
         Transform::from_translation(Vec3::new(4., 4., 4.)).looking_at(Vec3::ZERO, Vec3::Y),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle {
-        settings: InfiniteGridSettings {
+    commands.spawn((
+        InfiniteGrid,
+        InfiniteGridSettings {
             x_axis_color: Color::BLACK,
             z_axis_color: Color::BLACK,
             ..Default::default()
         },
-        ..Default::default()
-    });
+    ));
 }
 
 fn animate(time: Res<Time>, mut torus: Query<&mut Transform, With<Torus>>) {

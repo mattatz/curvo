@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::{color::palettes::css::WHITE, prelude::*, window::WindowResolution};
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -93,5 +93,5 @@ fn setup(
         Transform::from_translation(Vec3::new(18., 18., 18.)),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 }

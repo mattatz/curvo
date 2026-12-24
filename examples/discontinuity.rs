@@ -1,10 +1,10 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::{CORNFLOWER_BLUE, GOLD, WHITE},
     mesh::{PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::plugin::NormalMaterialPlugin;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -182,5 +182,5 @@ fn setup(
             ..Default::default()
         },
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 }

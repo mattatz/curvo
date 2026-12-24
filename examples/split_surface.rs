@@ -1,8 +1,8 @@
 use std::f64::consts::FRAC_PI_2;
 
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::{mesh::PrimitiveTopology, prelude::*, window::WindowResolution};
 use bevy_egui::{egui, EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::{plugin::NormalMaterialPlugin, prelude::NormalMaterial};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -97,7 +97,7 @@ fn setup(
         Transform::from_translation(Vec3::new(5., 5., 5.)),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 }
 
 fn split_animation(
@@ -129,7 +129,7 @@ fn split_animation(
 fn update_ui(mut contexts: EguiContexts, mut settings: ResMut<Setting>) {
     egui::Window::new("Split surface example")
         .collapsible(false)
-        .drag_to_scroll(false)
+        .drag_to_scroll(bevy_egui::egui::containers::scroll_area::DragScroll::Never)
         .default_width(420.)
         .min_width(420.)
         .max_width(420.)

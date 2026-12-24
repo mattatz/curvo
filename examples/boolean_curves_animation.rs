@@ -1,10 +1,10 @@
+use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin};
 use bevy::window::WindowResolution;
 use bevy::{
     color::palettes::css::{SEA_GREEN, TURQUOISE},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
-use bevy_infinite_grid::{InfiniteGridBundle, InfiniteGridPlugin};
 
 use bevy_normal_material::{material::NormalMaterial, plugin::NormalMaterialPlugin};
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
@@ -75,7 +75,7 @@ fn setup(
         Transform::from_translation(Vec3::new(0., 0., 5.)),
         PanOrbitCamera::default(),
     ));
-    commands.spawn(InfiniteGridBundle::default());
+    commands.spawn(InfiniteGrid);
 
     // let (subject, clip) = boolean::circle_rectangle_case();
     // let (subject, clip) = boolean::periodic_interpolation_case();
@@ -170,7 +170,7 @@ fn boolean(
                 let tess: PolygonMesh<f64, U2> =
                     regions.iter().filter_map(|r| r.tessellate(None).ok()).sum();
 
-                if let Some(mesh) = meshes.get_mut(mesh) {
+                if let Some(mut mesh) = meshes.get_mut(mesh) {
                     mesh.insert_attribute(
                         Mesh::ATTRIBUTE_POSITION,
                         VertexAttributeValues::Float32x3(
