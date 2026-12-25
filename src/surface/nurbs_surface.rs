@@ -15,10 +15,7 @@ use crate::{
         binomial::BinomialCoefficients, transformable::Transformable, transpose_control_points,
         FloatingPoint, Invertible, Ray,
     },
-    prelude::{
-        try_interpolate_control_points, AdaptiveTessellationOptions, KnotVector,
-        SurfaceTessellation, Tessellation,
-    },
+    prelude::{try_interpolate_control_points, KnotVector, SurfaceTessellation},
     SurfaceClosestParameterNewton, SurfaceClosestParameterProblem,
 };
 
@@ -1234,6 +1231,47 @@ where
             .map(|(u, v)| self.point_at(u, v))
     }
 
+    /// The parameter of the sample closest to a given point, taken on a grid
+    /// that follows the knot spans; a starting point for Newton's method.
+    fn closest_sample_parameter(&self, point: &OPoint<T, DimNameDiff<D, U1>>) -> Vector2<T>
+    where
+        D: DimNameSub<U1>,
+        DefaultAllocator: Allocator<DimNameDiff<D, U1>>,
+    {
+        // Samples inside every non-empty span, as many as the degree can bend.
+        let samples = |knots: &KnotVector<T>, degree: usize| -> Vec<T> {
+            let knots = knots.as_slice();
+            let spans: Vec<(T, T)> = knots[degree..knots.len() - degree]
+                .windows(2)
+                .filter(|w| w[1] > w[0])
+                .map(|w| (w[0], w[1]))
+                .collect();
+            let per = (degree + 1).min((64 / spans.len().max(1)).max(1));
+            let n = T::from_usize(per).unwrap();
+            let half = T::from_f64(0.5).unwrap();
+            spans
+                .iter()
+                .flat_map(|(a, b)| {
+                    (0..per).map(move |i| *a + (*b - *a) * (T::from_usize(i).unwrap() + half) / n)
+                })
+                .collect()
+        };
+        let us = samples(self.u_knots(), self.u_degree());
+        let vs = samples(self.v_knots(), self.v_degree());
+        let mut uv = Vector2::new(self.u_knots_domain().0, self.v_knots_domain().0);
+        let mut min_dist: Option<T> = None;
+        for u in &us {
+            for v in &vs {
+                let d = (point - self.point_at(*u, *v)).norm_squared();
+                if min_dist.is_none_or(|m| d < m) {
+                    min_dist = Some(d);
+                    uv = Vector2::new(*u, *v);
+                }
+            }
+        }
+        uv
+    }
+
     /// Find the closest parameter on the surface to a given point with Newton's method
     pub fn find_closest_parameter(
         &self,
@@ -1247,24 +1285,7 @@ where
     {
         let uv = match hint {
             Some(uv) => Vector2::new(uv.0, uv.1),
-            None => {
-                let mut uv = Vector2::new(self.u_knots_domain().0, self.v_knots_domain().0);
-                let mut min_dist = T::infinity();
-                let tess = self.tessellate(Some(
-                    AdaptiveTessellationOptions::<T, D>::default()
-                        .with_min_divs_u((self.control_points().len() - 1) * 2)
-                        .with_min_divs_v((self.control_points()[0].len() - 1) * 2),
-                ));
-                tess.points().iter().enumerate().for_each(|(i, pt)| {
-                    let d = point - pt;
-                    let d = d.norm_squared();
-                    if d < min_dist {
-                        min_dist = d;
-                        uv = tess.uvs()[i];
-                    }
-                });
-                uv
-            }
+            None => self.closest_sample_parameter(point),
         };
         // println!("Initial guess: {:?}", uv);
 
