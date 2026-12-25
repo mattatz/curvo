@@ -1,5 +1,5 @@
 use argmin::core::ArgminFloat;
-use nalgebra::{Point3, Point4};
+use nalgebra::{allocator::Allocator, DefaultAllocator, DimName, Point3, Point4};
 use simba::scalar::SupersetOf;
 
 use crate::{
@@ -7,6 +7,7 @@ use crate::{
     intersects::{Intersection, Intersects},
     misc::{FloatingPoint, Invertible},
     region::CompoundCurve3D,
+    split::Split,
     surface::NurbsSurface3D,
 };
 
@@ -93,6 +94,45 @@ impl<T: FloatingPoint> SurfaceSurfaceIntersectionCurve<T> {
 }
 
 impl<T: FloatingPoint> SurfaceSurfaceIntersectionCurve<T> {
+    /// The part of the curve over a range of its domain: in space and in the parameters of each
+    /// surface, which keep the same domain.
+    ///
+    /// The curve is not cut at an end of the range that is an end of its domain.
+    pub fn try_trim_range(&self, (start, end): (T, T)) -> anyhow::Result<Self> {
+        let domain = self.curve.knots_domain();
+        anyhow::ensure!(
+            domain.0 <= start && start < end && end <= domain.1,
+            "The range is not a part of the domain of the curve"
+        );
+        if (start, end) == domain {
+            return Ok(self.clone());
+        }
+        fn part<T: FloatingPoint, D: DimName>(
+            curve: &NurbsCurve<T, D>,
+            (start, end): (T, T),
+        ) -> anyhow::Result<NurbsCurve<T, D>>
+        where
+            DefaultAllocator: Allocator<D>,
+        {
+            let domain = curve.knots_domain();
+            let mut part = curve.clone();
+            if end < domain.1 {
+                part = part.try_split(end)?.0;
+            }
+            if start > domain.0 {
+                part = part.try_split(start)?.1;
+            }
+            Ok(part)
+        }
+        Ok(Self {
+            curve: part(&self.curve, (start, end))?,
+            a_curve: part(&self.a_curve, (start, end))?,
+            b_curve: part(&self.b_curve, (start, end))?,
+            is_closed: false,
+            is_tangential: self.is_tangential,
+        })
+    }
+
     fn try_from_branch(branch: &Branch) -> anyhow::Result<Self> {
         let from = |x: f64| T::from_f64(x).unwrap();
         let cast = |knots: Vec<f64>| knots.into_iter().map(from).collect::<Vec<T>>();

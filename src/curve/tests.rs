@@ -345,3 +345,38 @@ fn length_between_sums_to_the_length_on_an_unclamped_curve() {
         epsilon = 1e-9
     );
 }
+
+#[test]
+fn elevating_the_degree_keeps_the_curve() {
+    use crate::curve::NurbsCurve2D;
+    use nalgebra::{Point2, Vector2};
+
+    // one span: a line has as many control points as its degree and one more
+    let line = NurbsCurve2D::polyline(&[Point2::new(-2., 1.), Point2::new(2., 1.)], true);
+    for degree in 2..=5 {
+        let elevated = line.try_elevate_degree(degree).unwrap();
+        assert_eq!(elevated.degree(), degree);
+        assert_eq!(elevated.control_points().len(), degree + 1);
+        assert_eq!(elevated.knots().len(), 2 * (degree + 1));
+        assert_relative_eq!(
+            elevated.point_at(0.25),
+            Point2::new(-1., 1.),
+            epsilon = 1e-12
+        );
+    }
+
+    // several spans, by more than one degree
+    let circle =
+        NurbsCurve2D::try_circle(&Point2::origin(), &Vector2::x(), &Vector2::y(), 1.).unwrap();
+    let (start, end) = circle.knots_domain();
+    for degree in 3..=5 {
+        let elevated = circle.try_elevate_degree(degree).unwrap();
+        // each of the 4 arcs gets a control point for every degree more
+        assert_eq!(elevated.control_points().len(), 9 + 4 * (degree - 2));
+        assert_eq!(elevated.knots_domain(), (start, end));
+        for i in 0..=32 {
+            let t = start + (end - start) * i as f64 / 32.;
+            assert_relative_eq!(elevated.point_at(t), circle.point_at(t), epsilon = 1e-12);
+        }
+    }
+}
